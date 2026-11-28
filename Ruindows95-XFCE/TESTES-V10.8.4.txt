@@ -1,0 +1,3 @@
+Base: V10.8.3. Correção seletiva do perfil Chicago95 antes da importação, tanto no Live quanto no sistema instalado.
+Testes: bash test.sh executado com sucesso; perfil sintético com dois plugins indicator e dois painéis; preservação de atalhos e plugins restantes.
+Limitações: arquivo de perfil upstream não pôde ser baixado neste ambiente (DNS indisponível); compilação ISO e sessão gráfica reais não executadas. O build valida o formato do perfil baixado antes de prosseguir.

@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$(realpath "$0")")"
 bash -n build.sh
-for f in overlay/usr/local/bin/ruindows-* overlay/etc/skel/ruindows-fastfetch.bash; do [[ $f == */ruindows-sounds ]] || bash -n "$f"; done
+for f in overlay/usr/local/bin/ruindows-* overlay/etc/skel/ruindows-fastfetch.bash; do [[ $f == */ruindows-sounds || $f == *.py ]] || bash -n "$f"; done
 sh -n overlay/usr/local/bin/bauh
 for pkg in steam flatpak fuse2 python-pip python-pyqt5 lib32-mesa; do grep -Fxq "$pkg" packages-store.txt; done
 if grep -Ex 'yay|go|linux-zen|linux|lutris|gamemode|gamescope' packages*.txt; then exit 1; fi
@@ -90,7 +90,7 @@ python3 - <<'PY'
 import json
 from pathlib import Path
 c=json.loads(Path('overlay/etc/skel/.config/fastfetch/config.jsonc').read_text())
-assert c['modules'][0] == {'type':'custom','key':'OS','format':'Ruindows95 V10.8.1 LTS x86_64'}
+assert c['modules'][0] == {'type':'custom','key':'OS','format':'Ruindows95 V10.8.5 LTS x86_64'}
 assert c['modules'][1:] == ['host','uptime','packages','display','cpu','cpucache','gpu','memory','swap','disk']
 assert c['logo']['width']==35 and c['logo']['height']==18
 assert c['display']['color']=={'keys':'#FF1493','title':'#FF1493'}
@@ -185,3 +185,7 @@ cmp "$scratch/src/boot/vmlinuz-linux-lts" "$scratch/restored/boot/vmlinuz-linux-
 [[ "$scratch/restored/hardlink" -ef "$scratch/restored/boot/vmlinuz-linux-lts" ]]
 [[ $(readlink "$scratch/restored/link") == boot/vmlinuz-linux-lts ]]
 printf 'OK: live compacto, apps completos na instalação, XZ, SHA256, permissões e links.\n'
+
+python3 test-live-disks.py
+
+python3 test-panel.py

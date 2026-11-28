@@ -3,21 +3,34 @@ set -Eeuo pipefail
 [[ $EUID == 0 && -d /run/archiso ]] || { echo 'Execute apenas no ambiente live como root.'; exit 1; }
 exec 9>/run/ruindows-install.lock
 flock -n 9 || { echo 'Já existe uma instalação em andamento.'; exit 1; }
-# Never offer a disk with mounted descendants, active swap, or live medium.
-bootdev=$(findmnt -nro SOURCE /run/archiso/bootmnt || true)
-[[ -n "$bootdev" ]] || { echo 'Não consegui identificar a mídia live. Instalação bloqueada por segurança.'; exit 1; }
-bootdev=${bootdev%%\[*}; bootdev=$(readlink -f "$bootdev")
-[[ -b "$bootdev" ]] || { echo 'Mídia live não identificada como dispositivo de bloco; instalação bloqueada.'; exit 1; }
-mapfile -t excluded < <(lsblk -snrpo NAME "$bootdev")
+# Protect the source disk, all USB/removable drives, mounted disks and active holders.
+identify_live() {
+  local result
+  if ! result=$(python3 /usr/local/bin/ruindows-live-disks.py) || [[ -z "$result" ]]; then
+    echo 'Não consegui identificar com segurança a mídia Live. Nenhum disco foi alterado.' >&2
+    echo 'Diagnóstico: findmnt -R /run/archiso; lsblk -o NAME,MAJ:MIN,TYPE,TRAN,SIZE,MOUNTPOINTS; cat /proc/cmdline' >&2
+    return 1
+  fi
+  mapfile -t excluded <<< "$result"
+}
+identify_live || exit 1
 safe_disk() {
-  local d=$1 node
+  local d=$1 node number transport removable tree mounts
   [[ -b "$d" && $(lsblk -dnro TYPE "$d") == disk && $(lsblk -dnro RO "$d") == 0 ]] || return 1
-  for node in "${excluded[@]}"; do [[ "$d" != "$node" ]] || return 1; done
-  [[ -z $(lsblk -nrpo MOUNTPOINTS "$d" | tr -d '[:space:]') ]] || return 1
-  # Reject device mapper / RAID / other active holders.
-  while read -r node; do [[ $(lsblk -dnro TYPE "$node") =~ ^(disk|part)$ ]] || return 1; done < <(lsblk -nrpo NAME "$d")
+  number=$(lsblk -dnro MAJ:MIN "$d") || return 1
+  for node in "${excluded[@]}"; do [[ "$number" != "$node" ]] || return 1; done
+  transport=$(lsblk -dnro TRAN "$d") || return 1
+  removable=$(lsblk -dnro RM "$d") || return 1
+  [[ "$transport" != usb && "$removable" == 0 ]] || return 1
+  [[ $(readlink -f "/sys/dev/block/$number") != */usb[0-9]*/* ]] || return 1
+  mounts=$(lsblk -nrpo MOUNTPOINTS "$d") || return 1
+  [[ -z $(printf '%s' "$mounts" | tr -d '[:space:]') ]] || return 1
+  tree=$(lsblk -nrpo NAME "$d") || return 1
+  [[ -n "$tree" ]] || return 1
+  while read -r node; do [[ $(lsblk -dnro TYPE "$node") =~ ^(disk|part)$ ]] || return 1; done <<< "$tree"
   [[ $(blockdev --getsize64 "$d") -ge 17179869184 ]] || return 1
 }
+disk_identity() { lsblk -bdnro MAJ:MIN,SIZE,MODEL,SERIAL,WWN "$1"; }
 mode=BIOS; [[ ! -d /sys/firmware/efi ]] || mode=UEFI
 if [[ $mode == UEFI && $(cat /sys/firmware/efi/fw_platform_size) != 64 ]]; then echo 'UEFI 32 bits não suportado.'; exit 1; fi
 title() { printf '\n\033[1;95m+------------------------------------------------------------------+\033[0m\n'; printf '\033[1;95m| %-64s |\033[0m\n' "$1"; printf '\033[1;95m+------------------------------------------------------------------+\033[0m\n'; }
@@ -42,10 +55,10 @@ payload=/usr/share/ruindows95
 echo 'Verificando integridade do sistema offline...'
 (cd "$payload" && sha256sum -c system.sha256) || { echo 'Imagem corrompida. Disco não alterado.'; exit 1; }
 mapfile -t disks < <(while read -r d; do if safe_disk "$d"; then echo "$d"; fi; done < <(lsblk -dnpo NAME))
-((${#disks[@]})) || { echo 'Nenhum disco elegível (mínimo 16 GiB, sem montagens).'; exit 1; }
+((${#disks[@]})) || { echo 'Nenhum disco interno elegível (mínimo 16 GiB, sem montagens ou swap). USB e mídia Live são protegidos.'; exit 1; }
 ask() { read -r -p "$1" "$2" || { echo 'Entrada encerrada. Nenhum disco alterado.'; exit 1; }; }
 title '1 / 6 — Disco de destino'
-for i in "${!disks[@]}"; do printf '%s) ' "$((i+1))"; lsblk -dnpo NAME,SIZE,MODEL,SERIAL "${disks[i]}"; done
+for i in "${!disks[@]}"; do printf '%s) ' "$((i+1))"; lsblk -dnpo NAME,SIZE,TRAN,MODEL,SERIAL "${disks[i]}"; done
 while :; do
   ask 'Número do disco (ou q para sair): ' choice
   [[ $choice != q ]] || exit 0
@@ -53,6 +66,7 @@ while :; do
   echo 'Escolha um número da lista.'
 done
 disk=${disks[choice-1]}
+selected_identity=$(disk_identity "$disk")
 title '2 / 6 — Conta de usuário'
 while :; do
   ask 'Nome do usuário: ' username
@@ -111,6 +125,8 @@ while :; do
     *) echo 'Confirmação não reconhecida. Nenhum disco alterado. Tente novamente.' ;;
   esac
 done
+identify_live || exit 1
+[[ $(disk_identity "$disk") == "$selected_identity" ]] || { echo "Identidade do disco mudou. Cancelado."; exit 1; }
 safe_disk "$disk" || { echo 'O disco mudou de estado. Cancelado.'; exit 1; }
 mountpoint -q /mnt && { echo '/mnt já está montado. Cancelado.'; exit 1; }
 trap 'rc=$?; if ((rc)); then echo "Instalação falhou (código $rc). Não reinicie até verificar o erro."; fi; unset pass; if mountpoint -q /mnt; then umount -R /mnt || true; fi' EXIT

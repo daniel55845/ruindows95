@@ -159,3 +159,16 @@ O limite do WAV USB passou a 10 segundos. O preparador opcional aceita arquivos 
 
 
 V10.8.2: splash screen com fundo vermelho-sangue e textos maiores.
+
+V10.8.3: correção da identificação da mídia Live por major:minor, resolução
+ de partições, device mapper e loop de ISO, fallback por parâmetros do Archiso.
+O instalador lista discos internos elegíveis, com tamanho, transporte, modelo
+ e serial. USB/removíveis são protegidos nesta versão; instalação neles não
+ é oferecida. Discos montados, com swap ativo ou holders são rejeitados.
+A origem Live e a identidade do destino são verificadas antes de apagar.
+Se a origem não puder ser identificada, o instalador mantém o bloqueio e
+ mostra comandos de diagnóstico. Testes simulados não substituem boot real.
+
+V10.8.4: perfil Chicago95 filtrado no build para retirar apenas o plugin indicator e seus IDs antes da primeira sessão.
+
+V10.8.5: remove também statusnotifier e suas referências do perfil Chicago95; preserva os demais plugins.

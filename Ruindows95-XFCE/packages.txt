@@ -74,3 +74,4 @@ cups
 cups-pk-helper
 htop
 python-pyudev
+python
